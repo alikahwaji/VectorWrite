@@ -1,0 +1,177 @@
+/**
+ * Async Queue for Managing CPU-Intensive AI Tasks
+ *
+ * Prevents overloading CPU by processing one task at a time
+ * with configurable concurrency limits.
+ */
+
+import { logger } from './logger.js';
+
+interface QueueTask<T> {
+  id: string;
+  fn: () => Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: Error) => void;
+  timestamp: number;
+}
+
+export class AsyncQueue {
+  private queue: QueueTask<any>[] = [];
+  private running = 0;
+  private maxConcurrent: number;
+  private taskTimeout: number;
+  private metrics = {
+    totalProcessed: 0,
+    totalFailed: 0,
+    avgProcessingTime: 0,
+  };
+
+  constructor(options: { maxConcurrent?: number; taskTimeout?: number } = {}) {
+    this.maxConcurrent = options.maxConcurrent || 1; // Default: 1 task at a time
+    this.taskTimeout = options.taskTimeout || 30000; // 30s timeout
+  }
+
+  /**
+   * Add a task to the queue
+   */
+  async enqueue<T>(taskName: string, fn: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const task: QueueTask<T> = {
+        id: `${taskName}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        fn,
+        resolve,
+        reject,
+        timestamp: Date.now(),
+      };
+
+      this.queue.push(task);
+
+      logger.debug(`Task ${task.id} queued. Queue size: ${this.queue.length}`);
+
+      this.processNext();
+    });
+  }
+
+  /**
+   * Process the next task in the queue
+   */
+  private async processNext(): Promise<void> {
+    if (this.running >= this.maxConcurrent || this.queue.length === 0) {
+      return;
+    }
+
+    const task = this.queue.shift();
+    if (!task) return;
+
+    this.running++;
+    const startTime = Date.now();
+
+    logger.debug(
+      `Processing task ${task.id}. Running: ${this.running}/${this.maxConcurrent}`
+    );
+
+    try {
+      // Execute task with timeout
+      const result = await this.executeWithTimeout(task.fn, this.taskTimeout);
+
+      const duration = Date.now() - startTime;
+      this.updateMetrics(duration, false);
+
+      logger.debug(`Task ${task.id} completed in ${duration}ms`);
+
+      task.resolve(result);
+    } catch (error) {
+      const duration = Date.now() - startTime;
+      this.updateMetrics(duration, true);
+
+      logger.error(`Task ${task.id} failed after ${duration}ms:`, error);
+
+      task.reject(
+        error instanceof Error ? error : new Error('Task execution failed')
+      );
+    } finally {
+      this.running--;
+      // Process next task
+      this.processNext();
+    }
+  }
+
+  /**
+   * Execute a function with timeout
+   */
+  private async executeWithTimeout<T>(
+    fn: () => Promise<T>,
+    timeout: number
+  ): Promise<T> {
+    return Promise.race([
+      fn(),
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error('Task timeout')), timeout)
+      ),
+    ]);
+  }
+
+  /**
+   * Update processing metrics
+   */
+  private updateMetrics(duration: number, failed: boolean): void {
+    this.metrics.totalProcessed++;
+    if (failed) {
+      this.metrics.totalFailed++;
+    }
+
+    // Update rolling average
+    this.metrics.avgProcessingTime =
+      (this.metrics.avgProcessingTime * (this.metrics.totalProcessed - 1) +
+        duration) /
+      this.metrics.totalProcessed;
+  }
+
+  /**
+   * Get queue statistics
+   */
+  getStats() {
+    return {
+      queueSize: this.queue.length,
+      running: this.running,
+      maxConcurrent: this.maxConcurrent,
+      metrics: { ...this.metrics },
+    };
+  }
+
+  /**
+   * Clear the queue
+   */
+  clear(): void {
+    this.queue.forEach((task) => {
+      task.reject(new Error('Queue cleared'));
+    });
+    this.queue = [];
+  }
+}
+
+/**
+ * Global queues for different task types
+ * Separate queues allow independent concurrency control
+ */
+export const queues = {
+  // Heavy ML tasks (classification, generation) - run one at a time
+  ml: new AsyncQueue({ maxConcurrent: 1, taskTimeout: 30000 }),
+
+  // Lighter tasks (embeddings, analysis) - allow 2 concurrent
+  analysis: new AsyncQueue({ maxConcurrent: 2, taskTimeout: 15000 }),
+
+  // Quick tasks (readability, validation) - allow 3 concurrent
+  quick: new AsyncQueue({ maxConcurrent: 3, taskTimeout: 5000 }),
+};
+
+/**
+ * Helper to wrap a function with queue management
+ */
+export function withQueue<T>(
+  queueType: keyof typeof queues,
+  taskName: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  return queues[queueType].enqueue(taskName, fn);
+}
