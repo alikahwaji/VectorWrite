@@ -1,3 +1,8 @@
 packages:
-  - 'packages/*'
-  - 'scripts'
+  - packages/*
+  - scripts
+
+ignoredBuiltDependencies:
+  - esbuild
+  - protobufjs
+  - sharp

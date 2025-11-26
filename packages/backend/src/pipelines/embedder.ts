@@ -42,7 +42,43 @@ export class EmbedderPipeline {
   }
 
   /**
-   * Compare semantic similarity between two texts
+   * Generate embeddings for multiple texts in batch.
+   * More efficient than calling embed() multiple times.
+   */
+  static async embedBatch(texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+
+    return withQueue('analysis', 'embedBatch', async () => {
+      try {
+        const embedder = await this.getInstance();
+        const results: number[][] = [];
+
+        // Process in smaller batches to avoid memory issues
+        const batchSize = 10;
+        for (let i = 0; i < texts.length; i += batchSize) {
+          const batch = texts.slice(i, i + batchSize);
+          const batchResults = await Promise.all(
+            batch.map(async (text) => {
+              const result = await embedder(text, {
+                pooling: 'mean',
+                normalize: true,
+              });
+              return Array.from((result as any).data) as number[];
+            })
+          );
+          results.push(...batchResults);
+        }
+
+        return results;
+      } catch (error) {
+        logger.error('Batch embedding generation failed:', error);
+        throw new Error('Failed to generate batch embeddings');
+      }
+    });
+  }
+
+  /**
+   * Compare semantic similarity between two texts.
    */
   static async similarity(text1: string, text2: string): Promise<number> {
     // Run embeddings in parallel (queue will manage concurrency)
@@ -53,6 +89,9 @@ export class EmbedderPipeline {
     return this.cosineSimilarity(emb1, emb2);
   }
 
+  /**
+   * Calculate cosine similarity between two vectors.
+   */
   private static cosineSimilarity(a: number[], b: number[]): number {
     let dotProduct = 0;
     let normA = 0;

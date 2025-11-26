@@ -7,34 +7,51 @@ export async function healthRoutes(app: FastifyInstance) {
    * GET /health - Basic health check
    */
   app.get('/health', async () => {
-    const ready = PipelineManager.isReady();
+    const status = PipelineManager.getStatus();
+    const allReady =
+      status.classifier === 'ready' &&
+      status.generator === 'ready' &&
+      status.embedder === 'ready';
+    const hasError =
+      status.classifier === 'error' ||
+      status.generator === 'error' ||
+      status.embedder === 'error';
 
     return {
-      status: ready ? 'ok' : 'loading',
+      status: hasError ? 'degraded' : allReady ? 'ok' : 'loading',
       version: '1.0.0',
-      models: {
-        classifier: ready ? 'ready' : 'loading',
-        generator: ready ? 'ready' : 'loading',
-        embedder: ready ? 'ready' : 'loading',
+      pipelines: {
+        ready: allReady,
       },
       uptime: process.uptime(),
     };
   });
 
   /**
-   * GET /health/detailed - Detailed health with queue stats
+   * GET /health/detailed - Detailed health with queue stats and pipeline status
    */
   app.get('/health/detailed', async () => {
-    const ready = PipelineManager.isReady();
+    const status = PipelineManager.getStatus();
+    const allReady =
+      status.classifier === 'ready' &&
+      status.generator === 'ready' &&
+      status.embedder === 'ready';
+    const hasError =
+      status.classifier === 'error' ||
+      status.generator === 'error' ||
+      status.embedder === 'error';
 
     return {
-      status: ready ? 'ok' : 'loading',
+      status: hasError ? 'degraded' : allReady ? 'ok' : 'loading',
       version: '1.0.0',
       timestamp: new Date().toISOString(),
-      models: {
-        classifier: ready ? 'ready' : 'loading',
-        generator: ready ? 'ready' : 'loading',
-        embedder: ready ? 'ready' : 'loading',
+      pipelines: {
+        ready: allReady,
+        classifier: status.classifier,
+        generator: status.generator,
+        embedder: status.embedder,
+        loadTimeMs: status.loadTimeMs,
+        lastError: status.lastError,
       },
       queues: {
         ml: queues.ml.getStats(),

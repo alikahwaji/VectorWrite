@@ -285,4 +285,55 @@ export async function feedbackRoutes(app: FastifyInstance) {
       }
     }
   );
+
+  /**
+   * POST /embedding/batch - Generate embeddings for multiple texts
+   * Useful for batch processing and semantic search indexing
+   */
+  app.post(
+    '/embedding/batch',
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const BatchEmbeddingSchema = z.object({
+        texts: z
+          .array(z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS))
+          .min(1)
+          .max(TOKEN_LIMITS.BATCH_MAX_SENTENCES),
+      });
+
+      const parsed = BatchEmbeddingSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: parsed.error.errors[0].message,
+          },
+        });
+      }
+
+      const { texts } = parsed.data;
+
+      try {
+        const embeddings = await EmbedderPipeline.embedBatch(texts);
+
+        return {
+          success: true,
+          data: {
+            embeddings,
+            count: embeddings.length,
+            dimensions: embeddings[0]?.length ?? 0,
+          },
+        };
+      } catch (error) {
+        logger.error('Batch embedding generation failed:', error);
+        return reply.status(500).send({
+          success: false,
+          error: {
+            code: 'PROCESSING_ERROR',
+            message: 'Failed to generate batch embeddings',
+          },
+        });
+      }
+    }
+  );
 }

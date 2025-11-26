@@ -24,6 +24,7 @@ Analyze text for clarity, tone, reading level, and highlights.
   "options": {
     "includeReadability": true,
     "includeTone": true,
+    "includeClarity": true,
     "includeStructure": true,
     "includeHighlights": true
   }
@@ -50,6 +51,11 @@ Analyze text for clarity, tone, reading level, and highlights.
         }
       ]
     },
+    "clarity": {
+      "score": 72,
+      "level": "good",
+      "factors": ["2 readability issue(s) found"]
+    },
     "tone": {
       "primary": "POSITIVE",
       "confidence": 0.89,
@@ -59,8 +65,10 @@ Analyze text for clarity, tone, reading level, and highlights.
       }
     },
     "structure": {
+      "wordCount": 250,
       "sentenceCount": 15,
       "paragraphCount": 3,
+      "avgSentenceLength": 16.7,
       "avgParagraphLength": 5,
       "sentenceVariety": 0.72
     },
@@ -76,7 +84,9 @@ Analyze text for clarity, tone, reading level, and highlights.
   "meta": {
     "processingTime": 450,
     "textLength": 1250,
-    "chunked": false
+    "wordCount": 250,
+    "chunked": false,
+    "chunkCount": 1
   }
 }
 ```
@@ -85,11 +95,13 @@ Analyze text for clarity, tone, reading level, and highlights.
 - Flesch-Kincaid Grade Level
 - Flesch Reading Ease
 - Gunning Fog Index
+- **Clarity scoring** (0-100 with level: excellent/good/fair/poor)
 - Tone detection (positive/negative sentiment)
-- Structure analysis
+- Structure analysis (word count, sentence variety)
 - Passive voice detection
 - Long sentence detection
 - Automated highlights
+- **Long document chunking** (automatic for texts > 1000 chars)
 
 ---
 
@@ -166,7 +178,38 @@ Generate embeddings for semantic similarity and vector search.
 
 ---
 
-### 4. POST `/api/feedback/sentence`
+### 4. POST `/api/embedding/batch`
+
+Generate embeddings for multiple texts in a single request.
+
+**Request:**
+```json
+{
+  "texts": [
+    "First sentence to embed",
+    "Second sentence to embed",
+    "Third sentence to embed"
+  ]
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "embeddings": [[0.123, -0.456, ...], [0.234, -0.567, ...], ...],
+    "count": 3,
+    "dimensions": 384
+  }
+}
+```
+
+**Limits:** Max 10 texts per batch
+
+---
+
+### 5. POST `/api/feedback/sentence`
 
 Get educational feedback on a sentence (explains issues, doesn't rewrite).
 
