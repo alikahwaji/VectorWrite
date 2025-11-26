@@ -124,7 +124,16 @@ class ApiClient {
         };
       }
 
-      return data;
+      // Backend returns data directly, wrap it in ApiResponse format
+      // Check if it's already wrapped (has success property)
+      if ('success' in data) {
+        return data;
+      }
+
+      return {
+        success: true,
+        data: data as T,
+      };
     } catch (error) {
       // Network error or offline
       if (error instanceof TypeError && error.message.includes('fetch')) {

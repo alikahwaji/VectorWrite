@@ -9,3 +9,6 @@ export * from './types/api';
 
 // Utils
 export * from './utils/validation';
+
+// Prompts
+export * from './prompts/templates';
