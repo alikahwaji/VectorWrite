@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 250 250 250;
+    --foreground: 24 24 27;
+    --border: 228 228 231;
+  }
+
+  * {
+    border-color: rgb(var(--border));
+  }
+
+  body {
+    background-color: rgb(var(--background));
+    color: rgb(var(--foreground));
+    @apply antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@layer components {
+  .glass {
+    @apply bg-white/80 backdrop-blur-sm border border-surface-200;
+  }
+
+  .glass-dark {
+    @apply bg-surface-900/80 backdrop-blur-sm border border-surface-700;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-surface-100;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-surface-300 rounded-full;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-surface-400;
+}
+
+/* Editor styles */
+.editor-content {
+  min-height: 400px;
+}
+
+.editor-content:focus {
+  outline: none;
+}
+
+/* Highlight styles for issues */
+.highlight-issue {
+  @apply bg-amber-100 border-b-2 border-amber-400 cursor-pointer transition-colors;
+}
+
+.highlight-issue:hover {
+  @apply bg-amber-200;
+}
+
+.highlight-passive {
+  @apply bg-blue-100 border-b-2 border-blue-400;
+}
+
+.highlight-long {
+  @apply bg-orange-100 border-b-2 border-orange-400;
+}
