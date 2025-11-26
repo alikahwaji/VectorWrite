@@ -148,6 +148,36 @@ export class AsyncQueue {
     });
     this.queue = [];
   }
+
+  /**
+   * Wait for all running tasks to complete
+   * Returns a promise that resolves when queue is empty and no tasks are running
+   */
+  async drain(timeout: number = 30000): Promise<void> {
+    const startTime = Date.now();
+
+    return new Promise((resolve, reject) => {
+      const checkInterval = setInterval(() => {
+        // Check if queue is empty and no tasks running
+        if (this.queue.length === 0 && this.running === 0) {
+          clearInterval(checkInterval);
+          logger.info('Queue drained successfully');
+          resolve();
+          return;
+        }
+
+        // Check timeout
+        if (Date.now() - startTime > timeout) {
+          clearInterval(checkInterval);
+          reject(
+            new Error(
+              `Queue drain timeout. ${this.queue.length} tasks pending, ${this.running} running`
+            )
+          );
+        }
+      }, 100);
+    });
+  }
 }
 
 /**

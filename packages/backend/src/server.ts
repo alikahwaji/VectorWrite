@@ -5,10 +5,16 @@ import { analyzeRoutes } from './routes/analyze.js';
 import { feedbackRoutes } from './routes/feedback.js';
 import { healthRoutes } from './routes/health.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { requestTracingPlugin } from './middleware/requestTracing.js';
+import { serializeResponse } from './middleware/responseSerializer.js';
 import { PipelineManager } from './pipelines/index.js';
 
 export async function createServer() {
-  const app = Fastify({ logger: true });
+  const app = Fastify({
+    logger: true,
+    requestTimeout: 60000, // 60 seconds timeout for long-running ML operations
+    connectionTimeout: 0, // No timeout for persistent connections
+  });
 
   // CORS - allow local development connections
   await app.register(cors, {
@@ -23,11 +29,22 @@ export async function createServer() {
     ],
   });
 
-  // Rate limiting
+  // Rate limiting with headers
   await app.register(rateLimit, {
     max: 100,
     timeWindow: '1 minute',
+    addHeaders: {
+      'x-ratelimit-limit': true,
+      'x-ratelimit-remaining': true,
+      'x-ratelimit-reset': true,
+    },
   });
+
+  // Request tracing - add unique IDs to each request
+  await app.register(requestTracingPlugin);
+
+  // Response serialization - ensure consistent API response format
+  app.addHook('onRequest', serializeResponse);
 
   // Routes
   await app.register(healthRoutes, { prefix: '/api' });
