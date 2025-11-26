@@ -2,8 +2,13 @@ import { configureModelCache } from './pipelines/cache.js';
 import { PipelineManager } from './pipelines/index.js';
 import { createServer } from './server.js';
 import { logger } from './utils/logger.js';
+import { getPort, getHost } from './utils/env.js';
 
 async function main() {
+  // Get validated configuration
+  const port = getPort();
+  const host = getHost();
+
   // Configure cache before anything else
   configureModelCache();
 
@@ -17,9 +22,9 @@ async function main() {
 
   // Start server
   const server = await createServer();
-  await server.listen({ port: 3847, host: '127.0.0.1' });
+  await server.listen({ port, host });
 
-  logger.info('VectorWrite ready at http://localhost:3847');
+  logger.info(`VectorWrite ready at http://${host}:${port}`);
 }
 
 main().catch((err) => {

@@ -6,6 +6,8 @@
  */
 
 import { BLOCKED_PATTERNS } from '@vectorwrite/shared';
+import createDOMPurify from 'dompurify';
+import { JSDOM } from 'jsdom';
 
 export interface ValidationResult {
   valid: boolean;
@@ -106,16 +108,36 @@ export class PromptValidator {
   /**
    * Sanitize user input
    * Remove potentially harmful or problematic content
+   * Uses DOMPurify to prevent XSS and other injection attacks
    */
   static sanitizeInput(text: string): string {
-    // Remove excessive whitespace
-    let sanitized = text.replace(/\s+/g, ' ').trim();
+    // Create DOMPurify instance with JSDOM window
+    const window = new JSDOM('').window;
+    const DOMPurify = createDOMPurify(window as any);
 
-    // Remove control characters
-    sanitized = sanitized.replace(/[\x00-\x1F\x7F]/g, '');
+    // Remove HTML/script tags - strip all HTML, keep only text
+    let sanitized = DOMPurify.sanitize(text, {
+      ALLOWED_TAGS: [], // No HTML tags allowed
+      ALLOWED_ATTR: [], // No attributes allowed
+      KEEP_CONTENT: true, // Keep text content
+    });
 
-    // Limit special characters
-    sanitized = sanitized.replace(/[^\w\s.,!?;:'"()\-]/g, '');
+    // Remove control characters (except newlines, tabs, carriage returns which are safe)
+    // \x00-\x08: NULL to BACKSPACE
+    // \x0B: Vertical tab
+    // \x0C: Form feed
+    // \x0E-\x1F: Shift out to Unit separator
+    // \x7F: Delete
+    sanitized = sanitized.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+
+    // Normalize unicode to prevent homograph attacks and ensure consistent representation
+    // NFC = Canonical Decomposition, followed by Canonical Composition
+    sanitized = sanitized.normalize('NFC');
+
+    // Trim excessive whitespace but preserve paragraph structure
+    sanitized = sanitized.replace(/[ \t]+/g, ' '); // Multiple spaces/tabs to single space
+    sanitized = sanitized.replace(/\n{3,}/g, '\n\n'); // Max 2 consecutive newlines
+    sanitized = sanitized.trim();
 
     return sanitized;
   }
