@@ -11,6 +11,11 @@ import {
   detectEnglish,
   getNonEnglishWarning,
 } from '../utils/languageDetection.js';
+import {
+  withGracefulDegradation,
+  FALLBACK_VALUES,
+} from '../utils/gracefulDegradation.js';
+import { readabilityCache } from '../utils/cache.js';
 
 const AnalyzeSchema = z.object({
   text: z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS * 4), // Allow longer for chunking
@@ -159,11 +164,32 @@ export async function analyzeRoutes(app: FastifyInstance) {
     try {
       const result: Record<string, unknown> = {};
 
-      // Readability analysis (works on full text)
+      // Track degradation status
+      const degradedOperations: string[] = [];
+
+      // Readability analysis (works on full text) - with caching
       if (opts.includeReadability) {
-        result.readability = await withQueue('quick', 'readability', () =>
-          Promise.resolve(ReadabilityAnalyzer.analyze(text))
-        );
+        const cachedReadability = readabilityCache.get(text);
+        if (cachedReadability) {
+          result.readability = cachedReadability;
+        } else {
+          const readabilityResult = await withGracefulDegradation(
+            () => withQueue('quick', 'readability', () =>
+              Promise.resolve(ReadabilityAnalyzer.analyze(text))
+            ),
+            {
+              name: 'readability',
+              fallback: FALLBACK_VALUES.readability,
+              timeoutMs: 5000,
+            }
+          );
+          result.readability = readabilityResult.data;
+          if (readabilityResult.degraded) {
+            degradedOperations.push('readability');
+          } else {
+            readabilityCache.set(text, readabilityResult.data);
+          }
+        }
       }
 
       // Clarity score (derived from readability)
@@ -171,36 +197,44 @@ export async function analyzeRoutes(app: FastifyInstance) {
         result.clarity = calculateClarityScore(result.readability as any);
       }
 
-      // Tone classification - use chunking for long texts
+      // Tone classification - use chunking for long texts with graceful degradation
       if (opts.includeTone) {
-        try {
-          if (needsChunking && chunks) {
-            // Analyse multiple chunks and aggregate results
-            logger.info(`Analyzing tone across ${chunks.length} chunks`);
+        const toneResult = await withGracefulDegradation(
+          async () => {
+            if (needsChunking && chunks) {
+              // Analyse multiple chunks and aggregate results
+              logger.info(`Analyzing tone across ${chunks.length} chunks`);
 
-            // Limit to first 5 chunks for performance
-            const chunksToAnalyse = chunks.slice(0, 5);
-            const chunkResults = await Promise.all(
-              chunksToAnalyse.map(async (chunk) => {
-                const classification = await ClassifierPipeline.classify(chunk.text);
-                return { chunk, labels: classification.labels };
-              })
-            );
+              // Limit to first 5 chunks for performance
+              const chunksToAnalyse = chunks.slice(0, 5);
+              const chunkResults = await Promise.all(
+                chunksToAnalyse.map(async (chunk) => {
+                  const classification = await ClassifierPipeline.classify(chunk.text);
+                  return { chunk, labels: classification.labels };
+                })
+              );
 
-            result.tone = aggregateToneResults(chunkResults);
-          } else {
-            const toneResult = await ClassifierPipeline.classify(text);
-            result.tone = {
-              primary: toneResult.labels[0]?.label || 'unknown',
-              confidence: toneResult.labels[0]?.score || 0,
-              breakdown: Object.fromEntries(
-                toneResult.labels.map((l) => [l.label, l.score])
-              ),
-            };
+              return aggregateToneResults(chunkResults);
+            } else {
+              const classification = await ClassifierPipeline.classify(text);
+              return {
+                primary: classification.labels[0]?.label || 'unknown',
+                confidence: classification.labels[0]?.score || 0,
+                breakdown: Object.fromEntries(
+                  classification.labels.map((l) => [l.label, l.score])
+                ),
+              };
+            }
+          },
+          {
+            name: 'tone',
+            fallback: FALLBACK_VALUES.tone,
+            timeoutMs: 15000,
           }
-        } catch (error) {
-          logger.error('Tone analysis failed:', error);
-          result.tone = { primary: 'unknown', confidence: 0, breakdown: {} };
+        );
+        result.tone = toneResult.data;
+        if (toneResult.degraded) {
+          degradedOperations.push('tone');
         }
       }
 
@@ -293,6 +327,8 @@ export async function analyzeRoutes(app: FastifyInstance) {
           wordCount: text.split(/\s+/).filter(Boolean).length,
           chunked: needsChunking,
           chunkCount: chunks?.length ?? 1,
+          degraded: degradedOperations.length > 0,
+          degradedOperations: degradedOperations.length > 0 ? degradedOperations : undefined,
         },
       };
     } catch (error) {

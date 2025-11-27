@@ -1,6 +1,7 @@
 import { pipeline, type Pipeline } from '@xenova/transformers';
 import { withQueue } from '../utils/queue.js';
 import { logger } from '../utils/logger.js';
+import { classificationCache } from '../utils/cache.js';
 
 interface ClassificationLabel {
   label: string;
@@ -33,21 +34,38 @@ export class ClassifierPipeline {
   }
 
   /**
-   * Classify text with async queue management
+   * Classify text with async queue management and caching
    * Prevents CPU overload by queuing requests
    */
   static async classify(text: string): Promise<ClassificationResult> {
+    // Check cache first
+    const cached = classificationCache.get(text);
+    if (cached) {
+      return cached as ClassificationResult;
+    }
+
     return withQueue('ml', 'classify', async () => {
+      // Double-check cache after waiting in queue
+      const cachedAfterQueue = classificationCache.get(text);
+      if (cachedAfterQueue) {
+        return cachedAfterQueue as ClassificationResult;
+      }
+
       try {
         const classifier = await this.getInstance();
         const result = await classifier(text, { topk: 3 });
 
-        return {
+        const classificationResult: ClassificationResult = {
           labels: (result as any[]).map((r) => ({
             label: r.label,
             score: r.score,
           })),
         };
+
+        // Cache the result
+        classificationCache.set(text, classificationResult);
+
+        return classificationResult;
       } catch (error) {
         logger.error('Classification failed:', error);
         throw new Error('Failed to classify text');

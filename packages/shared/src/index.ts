@@ -6,6 +6,7 @@ export * from './constants/messages';
 export * from './types/analysis';
 export * from './types/feedback';
 export * from './types/api';
+export * from './types/styleProfiles';
 
 // Utils
 export * from './utils/validation';
