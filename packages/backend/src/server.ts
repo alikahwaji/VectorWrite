@@ -10,25 +10,34 @@ import { serializeResponse } from './middleware/responseSerializer.js';
 import { queueHeadersPlugin } from './middleware/queueHeaders.js';
 import { sanitizationPlugin } from './middleware/sanitizer.js';
 import { PipelineManager } from './pipelines/index.js';
+import { getNodeEnv } from './utils/env.js';
 
 export async function createServer() {
   const app = Fastify({
     logger: true,
     requestTimeout: 60000, // 60 seconds timeout for long-running ML operations
     connectionTimeout: 0, // No timeout for persistent connections
+    bodyLimit: 1024 * 1024, // Explicit 1MB limit to prevent DoS via large payloads
+    trustProxy: false, // Explicitly disable unless behind a proxy
   });
 
-  // CORS - allow local development connections
+  // CORS - environment-aware origin configuration
+  const allowedOrigins = getNodeEnv() === 'production'
+    ? ['tauri://localhost'] // Production: Only allow Tauri app
+    : [
+        // Development: Allow local dev servers and Tauri
+        'http://localhost:5173',
+        'http://localhost:5174',
+        'http://localhost:5175',
+        'http://127.0.0.1:5173',
+        'http://127.0.0.1:5174',
+        'http://127.0.0.1:5175',
+        'tauri://localhost',
+      ];
+
   await app.register(cors, {
-    origin: [
-      'http://localhost:5173',
-      'http://localhost:5174',
-      'http://localhost:5175',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:5174',
-      'http://127.0.0.1:5175',
-      'tauri://localhost',
-    ],
+    origin: allowedOrigins,
+    credentials: false, // Explicitly disable credentials for security
   });
 
   // Rate limiting with headers

@@ -147,6 +147,7 @@ export async function stripDangerousFields(
   }
 
   function stripFields(obj: Record<string, unknown>): void {
+    // Strip dangerous fields from current level
     for (const field of DANGEROUS_FIELDS) {
       if (field in obj) {
         delete obj[field];
@@ -154,9 +155,17 @@ export async function stripDangerousFields(
       }
     }
 
-    // Recursively check nested objects
+    // Recursively check nested objects and arrays
     for (const value of Object.values(obj)) {
-      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      if (Array.isArray(value)) {
+        // Check each item in the array
+        value.forEach(item => {
+          if (typeof item === 'object' && item !== null) {
+            stripFields(item as Record<string, unknown>);
+          }
+        });
+      } else if (typeof value === 'object' && value !== null) {
+        // Recursively check nested objects
         stripFields(value as Record<string, unknown>);
       }
     }
