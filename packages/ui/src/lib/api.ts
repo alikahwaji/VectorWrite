@@ -72,6 +72,7 @@ export interface ApiResponse<T> {
   error?: {
     code: string;
     message: string;
+    details?: Record<string, unknown>;
   };
   meta?: {
     processingTime: number;
@@ -79,6 +80,7 @@ export interface ApiResponse<T> {
     wordCount?: number;
     chunked?: boolean;
   };
+  headers?: Record<string, string>;
 }
 
 export interface HealthStatus {
@@ -114,25 +116,64 @@ class ApiClient {
 
       const data = await response.json();
 
+      // Extract relevant headers
+      const headers: Record<string, string> = {};
+      const headerKeys = [
+        'x-request-id',
+        'x-ratelimit-limit',
+        'x-ratelimit-remaining',
+        'x-ratelimit-reset',
+        'x-queue-total-size',
+        'x-queue-ml-size',
+        'x-queue-analysis-size',
+        'x-queue-quick-size',
+        'x-system-load',
+      ];
+
+      headerKeys.forEach((key) => {
+        const value = response.headers.get(key);
+        if (value) {
+          headers[key] = value;
+        }
+      });
+
       if (!response.ok) {
+        // Handle rate limiting
+        if (response.status === 429) {
+          const resetHeader = response.headers.get('retry-after');
+          return {
+            success: false,
+            error: {
+              code: 'RATE_LIMITED',
+              message: data.error?.message || 'Rate limit exceeded. Please try again later.',
+              details: {
+                resetTime: resetHeader ? Date.now() + parseInt(resetHeader, 10) * 1000 : null,
+              },
+            },
+            headers,
+          };
+        }
+
         return {
           success: false,
           error: data.error || {
             code: 'REQUEST_FAILED',
             message: `Request failed with status ${response.status}`,
           },
+          headers,
         };
       }
 
       // Backend returns data directly, wrap it in ApiResponse format
       // Check if it's already wrapped (has success property)
       if ('success' in data) {
-        return data;
+        return { ...data, headers };
       }
 
       return {
         success: true,
         data: data as T,
+        headers,
       };
     } catch (error) {
       // Network error or offline

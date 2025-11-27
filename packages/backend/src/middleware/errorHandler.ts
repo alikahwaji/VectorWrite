@@ -33,6 +33,17 @@ export function errorHandler(
     });
   }
 
+  // JSON parsing errors
+  if (error.code?.startsWith('FST_ERR_CTP_') || error.message?.includes('JSON')) {
+    return reply.status(400).send({
+      success: false,
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Invalid JSON in request body',
+      },
+    });
+  }
+
   // Validation errors (from Zod or custom validators)
   if (error.validation || error instanceof ValidationError) {
     return reply.status(400).send({

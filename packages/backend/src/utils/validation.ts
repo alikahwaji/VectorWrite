@@ -5,7 +5,7 @@
  * or bypass academic integrity guardrails.
  */
 
-import { BLOCKED_PATTERNS } from '@vectorwrite/shared';
+import { BLOCKED_PATTERNS, MIN_WORD_COUNT } from '@vectorwrite/shared';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 
@@ -134,8 +134,8 @@ export class PromptValidator {
     // NFC = Canonical Decomposition, followed by Canonical Composition
     sanitized = sanitized.normalize('NFC');
 
-    // Trim excessive whitespace but preserve paragraph structure
-    sanitized = sanitized.replace(/[ \t]+/g, ' '); // Multiple spaces/tabs to single space
+    // Trim excessive whitespace but preserve paragraph structure and tabs
+    sanitized = sanitized.replace(/ {2,}/g, ' '); // Multiple spaces to single space (preserve tabs)
     sanitized = sanitized.replace(/\n{3,}/g, '\n\n'); // Max 2 consecutive newlines
     sanitized = sanitized.trim();
 
@@ -161,6 +161,24 @@ export class PromptValidator {
       return {
         valid: false,
         reason: `Text is too long (maximum ${max} characters).`,
+      };
+    }
+
+    return { valid: true };
+  }
+
+  /**
+   * Validate minimum word count
+   * Prevents processing of very short snippets
+   */
+  static validateWordCount(text: string): ValidationResult {
+    const words = text.trim().split(/\s+/).filter((w) => w.length > 0);
+    const wordCount = words.length;
+
+    if (wordCount < MIN_WORD_COUNT) {
+      return {
+        valid: false,
+        reason: `Text is too short. Please provide at least ${MIN_WORD_COUNT} words for meaningful analysis. (Current: ${wordCount} words)`,
       };
     }
 

@@ -18,6 +18,11 @@ export async function serializeResponse(
 
   // Override send to wrap responses
   reply.send = function (payload: any) {
+    // Don't wrap health endpoints - they should return data directly
+    if (request.url.startsWith('/api/health')) {
+      return originalSend(payload);
+    }
+
     // If already wrapped (has success property), return as-is
     if (payload && typeof payload === 'object' && 'success' in payload) {
       return originalSend(payload);

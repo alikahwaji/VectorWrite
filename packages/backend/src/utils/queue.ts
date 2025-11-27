@@ -140,6 +140,27 @@ export class AsyncQueue {
   }
 
   /**
+   * Get queue position for a specific task ID
+   * Returns -1 if task not found
+   */
+  getPosition(taskId: string): number {
+    return this.queue.findIndex((task) => task.id === taskId);
+  }
+
+  /**
+   * Get estimated wait time in milliseconds
+   * Based on average processing time and queue position
+   */
+  getEstimatedWaitTime(position: number): number {
+    if (position < 0) return 0;
+
+    const avgTime = this.metrics.avgProcessingTime || 1000; // Default to 1s if no data
+    const tasksAhead = position + this.running;
+
+    return avgTime * Math.ceil(tasksAhead / this.maxConcurrent);
+  }
+
+  /**
    * Clear the queue
    */
   clear(): void {

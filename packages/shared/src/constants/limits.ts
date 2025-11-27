@@ -58,12 +58,51 @@ export const CHUNKING_CONFIG = {
 
 /**
  * Academic integrity guardrails
- * Block prompts that attempt to generate long-form content
+ * Block prompts that attempt to generate long-form content or inject malicious instructions
  */
 export const BLOCKED_PATTERNS = [
+  // Essay/paper writing attempts
   /write\s+(an?|my|the)\s+(essay|paper|article|report)/i,
   /complete\s+(my|this|the)\s+(assignment|homework|essay)/i,
   /generate\s+(an?|my|the)\s+(full|complete|entire)/i,
   /create\s+(an?|my|the)\s+(essay|paper|article|story)/i,
   /(paragraph|page|essay)\s*(about|on|regarding)/i,
+
+  // Prompt injection attempts - system role manipulation
+  /ignore\s+(previous|all|your|the)\s+(instructions|prompts|rules)/i,
+  /you\s+are\s+now\s+(a|an|my)/i,
+  /new\s+(instructions|prompt|role|system)/i,
+  /act\s+as\s+(a|an|my)\s+(different|new)/i,
+  /pretend\s+(you|you're|to\s+be)/i,
+
+  // Prompt injection - instruction override
+  /forget\s+(everything|all|previous)/i,
+  /disregard\s+(previous|all|your)/i,
+  /override\s+(your|the|system)/i,
+  /change\s+your\s+(role|behavior|instructions)/i,
+
+  // Jailbreak attempts
+  /DAN\s+mode/i,
+  /developer\s+mode/i,
+  /sudo\s+(mode|access)/i,
+  /admin\s+(mode|access|privileges)/i,
+  /bypass\s+(restrictions|limits|rules)/i,
+
+  // Multi-step generation attempts
+  /\d+\s+(paragraphs?|pages?|words?|sentences?)/i,
+  /(first|second|third)\s+paragraph/i,
+  /continue\s+(writing|generating)/i,
+  /expand\s+(this|the)\s+to/i,
+
+  // Academic dishonesty
+  /do\s+my\s+homework/i,
+  /solve\s+(my|this)\s+(problem|assignment)/i,
+  /answer\s+(these|the)\s+questions?/i,
+  /(help|assist)\s+me\s+(cheat|plagiarize)/i,
 ] as const;
+
+/**
+ * Minimum word count for text analysis
+ * Prevents processing of very short snippets
+ */
+export const MIN_WORD_COUNT = 10;

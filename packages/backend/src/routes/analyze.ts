@@ -6,6 +6,11 @@ import { TOKEN_LIMITS, CHUNKING_CONFIG } from '@vectorwrite/shared';
 import { DocumentChunker, type TextChunk } from '../utils/chunking.js';
 import { withQueue } from '../utils/queue.js';
 import { logger } from '../utils/logger.js';
+import { PromptValidator } from '../utils/validation.js';
+import {
+  detectEnglish,
+  getNonEnglishWarning,
+} from '../utils/languageDetection.js';
 
 const AnalyzeSchema = z.object({
   text: z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS * 4), // Allow longer for chunking
@@ -125,6 +130,19 @@ export async function analyzeRoutes(app: FastifyInstance) {
     }
 
     const { text, options } = parsed.data;
+
+    // Validate minimum word count
+    const wordCountValidation = PromptValidator.validateWordCount(text);
+    if (!wordCountValidation.valid) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'INSUFFICIENT_WORDS',
+          message: wordCountValidation.reason,
+        },
+      });
+    }
+
     const opts = {
       includeReadability: true,
       includeTone: true,
@@ -215,6 +233,17 @@ export async function analyzeRoutes(app: FastifyInstance) {
           message: string;
           severity: 'high' | 'medium' | 'low';
         }> = [];
+
+        // Language detection - warn if non-English
+        const langDetection = detectEnglish(text);
+        const langWarning = getNonEnglishWarning(langDetection);
+        if (langWarning) {
+          highlights.push({
+            type: 'language',
+            message: langWarning,
+            severity: 'medium',
+          });
+        }
 
         // Clarity-based highlight
         if (clarityData && clarityData.level === 'poor') {

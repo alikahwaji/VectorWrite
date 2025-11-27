@@ -7,6 +7,7 @@ import { healthRoutes } from './routes/health.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestTracingPlugin } from './middleware/requestTracing.js';
 import { serializeResponse } from './middleware/responseSerializer.js';
+import { queueHeadersPlugin } from './middleware/queueHeaders.js';
 import { PipelineManager } from './pipelines/index.js';
 
 export async function createServer() {
@@ -42,6 +43,9 @@ export async function createServer() {
 
   // Request tracing - add unique IDs to each request
   await app.register(requestTracingPlugin);
+
+  // Queue position headers - provide queue feedback to clients
+  await app.register(queueHeadersPlugin);
 
   // Response serialization - ensure consistent API response format
   app.addHook('onRequest', serializeResponse);
