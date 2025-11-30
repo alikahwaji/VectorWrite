@@ -15,7 +15,8 @@ import {
   detectEnglish,
   getNonEnglishWarning,
 } from '../utils/languageDetection.js';
-import { Result, ok, err, AnalysisError } from '../utils/result.js';
+import { Result, ok, err, AnalysisError, ValidationError } from '../utils/result.js';
+import { PromptValidator } from '../utils/validation.js';
 
 /**
  * Options for text analysis.

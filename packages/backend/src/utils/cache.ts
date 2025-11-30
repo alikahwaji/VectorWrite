@@ -8,6 +8,7 @@
 import { createHash } from 'crypto';
 import { LRUCache } from 'lru-cache';
 import { logger } from './logger.js';
+import { config } from '../config/index.js';
 
 /**
  * Cache configuration
@@ -150,8 +151,8 @@ export class ResultCache<T> {
  */
 export const embeddingCache = new ResultCache<number[]>({
   name: 'embeddings',
-  maxSize: 500,
-  ttlMs: 1000 * 60 * 30, // 30 minutes
+  maxSize: config.cache.embeddings.maxSize,
+  ttlMs: config.cache.embeddings.ttlMs,
 });
 
 /**
@@ -161,8 +162,8 @@ export const embeddingCache = new ResultCache<number[]>({
  */
 export const readabilityCache = new ResultCache<any>({
   name: 'readability',
-  maxSize: 200,
-  ttlMs: 1000 * 60 * 15, // 15 minutes
+  maxSize: config.cache.readability.maxSize,
+  ttlMs: config.cache.readability.ttlMs,
 });
 
 /**
@@ -172,8 +173,8 @@ export const readabilityCache = new ResultCache<any>({
  */
 export const classificationCache = new ResultCache<any>({
   name: 'classification',
-  maxSize: 200,
-  ttlMs: 1000 * 60 * 20, // 20 minutes
+  maxSize: config.cache.classification.maxSize,
+  ttlMs: config.cache.classification.ttlMs,
 });
 
 /**

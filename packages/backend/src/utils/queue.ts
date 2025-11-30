@@ -6,6 +6,7 @@
  */
 
 import { logger } from './logger.js';
+import { config } from '../config/index.js';
 
 interface QueueTask<T> {
   id: string;
@@ -207,13 +208,22 @@ export class AsyncQueue {
  */
 export const queues = {
   // Heavy ML tasks (classification, generation) - run one at a time
-  ml: new AsyncQueue({ maxConcurrent: 1, taskTimeout: 30000 }),
+  ml: new AsyncQueue({
+    maxConcurrent: config.queue.ml.maxConcurrent,
+    taskTimeout: config.queue.ml.taskTimeout,
+  }),
 
   // Lighter tasks (embeddings, analysis) - allow 2 concurrent
-  analysis: new AsyncQueue({ maxConcurrent: 2, taskTimeout: 15000 }),
+  analysis: new AsyncQueue({
+    maxConcurrent: config.queue.analysis.maxConcurrent,
+    taskTimeout: config.queue.analysis.taskTimeout,
+  }),
 
   // Quick tasks (readability, validation) - allow 3 concurrent
-  quick: new AsyncQueue({ maxConcurrent: 3, taskTimeout: 5000 }),
+  quick: new AsyncQueue({
+    maxConcurrent: config.queue.quick.maxConcurrent,
+    taskTimeout: config.queue.quick.taskTimeout,
+  }),
 };
 
 /**

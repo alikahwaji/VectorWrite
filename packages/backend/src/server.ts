@@ -10,45 +10,28 @@ import { serializeResponse } from './middleware/responseSerializer.js';
 import { queueHeadersPlugin } from './middleware/queueHeaders.js';
 import { sanitizationPlugin } from './middleware/sanitizer.js';
 import { PipelineManager } from './pipelines/index.js';
-import { getNodeEnv } from './utils/env.js';
+import { config } from './config/index.js';
 
 export async function createServer() {
   const app = Fastify({
     logger: true,
-    requestTimeout: 60000, // 60 seconds timeout for long-running ML operations
-    connectionTimeout: 0, // No timeout for persistent connections
-    bodyLimit: 1024 * 1024, // Explicit 1MB limit to prevent DoS via large payloads
-    trustProxy: false, // Explicitly disable unless behind a proxy
+    requestTimeout: config.server.requestTimeout,
+    connectionTimeout: config.server.connectionTimeout,
+    bodyLimit: config.server.bodyLimit,
+    trustProxy: config.server.trustProxy,
   });
 
   // CORS - environment-aware origin configuration
-  const allowedOrigins = getNodeEnv() === 'production'
-    ? ['tauri://localhost'] // Production: Only allow Tauri app
-    : [
-        // Development: Allow local dev servers and Tauri
-        'http://localhost:5173',
-        'http://localhost:5174',
-        'http://localhost:5175',
-        'http://127.0.0.1:5173',
-        'http://127.0.0.1:5174',
-        'http://127.0.0.1:5175',
-        'tauri://localhost',
-      ];
-
   await app.register(cors, {
-    origin: allowedOrigins,
-    credentials: false, // Explicitly disable credentials for security
+    origin: config.cors.origin,
+    credentials: config.cors.credentials,
   });
 
   // Rate limiting with headers
   await app.register(rateLimit, {
-    max: 100,
-    timeWindow: '1 minute',
-    addHeaders: {
-      'x-ratelimit-limit': true,
-      'x-ratelimit-remaining': true,
-      'x-ratelimit-reset': true,
-    },
+    max: config.rateLimit.max,
+    timeWindow: config.rateLimit.timeWindow,
+    addHeaders: config.rateLimit.addHeaders,
   });
 
   // Request tracing - add unique IDs to each request
@@ -63,7 +46,20 @@ export async function createServer() {
   // Response serialization - ensure consistent API response format
   app.addHook('onRequest', serializeResponse);
 
-  // Routes
+  // API Version Info endpoint
+  app.get('/api/version', async () => ({
+    version: 'v1',
+    supportedVersions: ['v1'],
+    deprecatedVersions: [],
+  }));
+
+  // API v1 routes (current)
+  await app.register(healthRoutes, { prefix: '/api/v1' });
+  await app.register(analyzeRoutes, { prefix: '/api/v1' });
+  await app.register(feedbackRoutes, { prefix: '/api/v1' });
+
+  // Legacy routes (backward compatibility - redirect to v1)
+  // These maintain backward compatibility for existing clients
   await app.register(healthRoutes, { prefix: '/api' });
   await app.register(analyzeRoutes, { prefix: '/api' });
   await app.register(feedbackRoutes, { prefix: '/api' });
