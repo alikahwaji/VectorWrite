@@ -1,10 +1,13 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { GeneratorPipeline } from '../pipelines/generator.js';
-import { EmbedderPipeline } from '../pipelines/embedder.js';
-import { TOKEN_LIMITS, GENERATION_CONFIG } from '@vectorwrite/shared';
-import { PromptValidator } from '../utils/validation.js';
+import { TOKEN_LIMITS } from '@vectorwrite/shared';
 import { logger } from '../utils/logger.js';
+import { RewriteService } from '../services/RewriteService.js';
+
+const RewriteSchema = z.object({
+  sentence: z.string().min(5).max(TOKEN_LIMITS.SENTENCE_MAX_CHARS),
+  focus: z.enum(['clarity', 'conciseness', 'tone', 'grammar']).default('clarity'),
+});
 
 const SentenceFeedbackSchema = z.object({
   sentence: z.string().min(1).max(TOKEN_LIMITS.SENTENCE_MAX_CHARS),
@@ -17,7 +20,20 @@ const CompareSchema = z.object({
   revised: z.string().min(1).max(TOKEN_LIMITS.SENTENCE_MAX_CHARS),
 });
 
+const EmbeddingSchema = z.object({
+  text: z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS),
+});
+
+const BatchEmbeddingSchema = z.object({
+  texts: z
+    .array(z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS))
+    .min(1)
+    .max(TOKEN_LIMITS.BATCH_MAX_SENTENCES),
+});
+
 export async function feedbackRoutes(app: FastifyInstance) {
+  const rewriteService = new RewriteService();
+
   /**
    * POST /rewriteSentence - Rewrite a single sentence with strict guardrails
    * ACADEMIC INTEGRITY: Max 40 tokens, low temperature, blocks long-form prompts
@@ -25,13 +41,6 @@ export async function feedbackRoutes(app: FastifyInstance) {
   app.post(
     '/rewriteSentence',
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const RewriteSchema = z.object({
-        sentence: z.string().min(5).max(TOKEN_LIMITS.SENTENCE_MAX_CHARS),
-        focus: z
-          .enum(['clarity', 'conciseness', 'tone', 'grammar'])
-          .default('clarity'),
-      });
-
       const parsed = RewriteSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send({
@@ -45,85 +54,40 @@ export async function feedbackRoutes(app: FastifyInstance) {
 
       const { sentence, focus } = parsed.data;
 
-      // STRICT VALIDATION: Academic integrity guardrails
-      const validation = PromptValidator.validateSentence(sentence);
-      if (!validation.valid) {
-        return reply.status(400).send({
-          success: false,
-          error: {
-            code: 'BLOCKED_PROMPT',
-            message: validation.reason,
-          },
-        });
-      }
+      // Use service to rewrite
+      const result = await rewriteService.rewriteSentence(sentence, focus);
 
-      // Ensure input is actually a sentence, not a command
-      if (PromptValidator.isInstructional(sentence)) {
-        return reply.status(400).send({
-          success: false,
-          error: {
-            code: 'INVALID_INPUT',
-            message:
-              'Please provide a sentence to improve, not an instruction or command.',
-          },
-        });
-      }
-
-      try {
-        // Build rewrite prompt with strict constraints
-        const prompts: Record<string, string> = {
-          clarity: `Make clearer: ${sentence}`,
-          conciseness: `Make more concise: ${sentence}`,
-          tone: `Improve tone: ${sentence}`,
-          grammar: `Fix grammar: ${sentence}`,
-        };
-
-        const rewritten = await GeneratorPipeline.generate(prompts[focus]);
-
-        // Double-check output length (already enforced in pipeline)
-        const safeRewrite =
-          rewritten.length > TOKEN_LIMITS.OUTPUT_MAX_CHARS
-            ? rewritten.slice(0, TOKEN_LIMITS.OUTPUT_MAX_CHARS) + '...'
-            : rewritten;
-
+      if (result.success) {
         return {
           success: true,
-          data: {
-            original: sentence,
-            rewritten: safeRewrite,
-            focus,
-            note: 'This is a suggestion. Always review and revise in your own words.',
-          },
-          meta: {
-            maxTokens: GENERATION_CONFIG.max_new_tokens,
-            temperature: GENERATION_CONFIG.temperature,
-          },
+          data: result.data,
         };
-      } catch (error: any) {
-        // Check if it was blocked by validation
-        if (error.code === 'BLOCKED_PROMPT') {
-          return reply.status(400).send({
-            success: false,
-            error: {
-              code: 'BLOCKED_PROMPT',
-              message: error.message,
-            },
-          });
-        }
+      } else {
+        // Determine error code based on error type
+        const errorCode =
+          result.error.name === 'BlockedPromptError'
+            ? 'BLOCKED_PROMPT'
+            : result.error.name === 'ValidationError'
+            ? 'INVALID_INPUT'
+            : 'PROCESSING_ERROR';
 
-        logger.error('Rewrite failed:', error);
-        return reply.status(500).send({
+        const statusCode =
+          errorCode === 'PROCESSING_ERROR' ? 500 : 400;
+
+        return reply.status(statusCode).send({
           success: false,
           error: {
-            code: 'PROCESSING_ERROR',
-            message: 'Failed to rewrite sentence',
+            code: errorCode,
+            message: result.error.message,
           },
         });
       }
     }
   );
 
-  // Sentence feedback endpoint
+  /**
+   * POST /feedback/sentence - Get educational feedback about a sentence
+   */
   app.post(
     '/feedback/sentence',
     async (request: FastifyRequest, reply: FastifyReply) => {
@@ -140,44 +104,23 @@ export async function feedbackRoutes(app: FastifyInstance) {
 
       const { sentence, feedbackType } = parsed.data;
 
-      // Build educational prompt (not a rewrite prompt)
-      const prompts: Record<string, string> = {
-        clarity: `Explain briefly why this sentence could be clearer: "${sentence}"`,
-        tone: `Describe the tone of this sentence in one phrase: "${sentence}"`,
-        grammar: `Identify any grammar issue in this sentence: "${sentence}"`,
-        structure: `Comment on the structure of this sentence: "${sentence}"`,
-      };
+      // Use service to provide feedback
+      const result = await rewriteService.provideFeedback(
+        sentence,
+        feedbackType
+      );
 
-      try {
-        const explanation = await GeneratorPipeline.generate(prompts[feedbackType]);
-
-        // Enforce output limits
-        const safeExplanation =
-          explanation.length > TOKEN_LIMITS.OUTPUT_MAX_CHARS
-            ? explanation.slice(0, TOKEN_LIMITS.OUTPUT_MAX_CHARS - 3) + '...'
-            : explanation;
-
+      if (result.success) {
         return {
           success: true,
-          data: {
-            original: sentence,
-            feedbackType,
-            issues: [
-              {
-                type: feedbackType,
-                explanation: safeExplanation,
-              },
-            ],
-            overallScore: 7,
-            maxScore: 10,
-          },
+          data: result.data,
         };
-      } catch (error) {
+      } else {
         return reply.status(500).send({
           success: false,
           error: {
             code: 'PROCESSING_ERROR',
-            message: 'Failed to generate feedback',
+            message: result.error.message,
           },
         });
       }
@@ -191,10 +134,6 @@ export async function feedbackRoutes(app: FastifyInstance) {
   app.post(
     '/embedding',
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const EmbeddingSchema = z.object({
-        text: z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS),
-      });
-
       const parsed = EmbeddingSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send({
@@ -208,31 +147,30 @@ export async function feedbackRoutes(app: FastifyInstance) {
 
       const { text } = parsed.data;
 
-      try {
-        const embedding = await EmbedderPipeline.embed(text);
+      // Use service to generate embedding
+      const result = await rewriteService.generateEmbedding(text);
 
+      if (result.success) {
         return {
           success: true,
-          data: {
-            embedding,
-            dimensions: embedding.length,
-            textLength: text.length,
-          },
+          data: result.data,
         };
-      } catch (error) {
-        logger.error('Embedding generation failed:', error);
+      } else {
+        logger.error('Embedding generation failed:', result.error);
         return reply.status(500).send({
           success: false,
           error: {
             code: 'PROCESSING_ERROR',
-            message: 'Failed to generate embedding',
+            message: result.error.message,
           },
         });
       }
     }
   );
 
-  // Compare sentences endpoint
+  /**
+   * POST /feedback/compare - Compare two sentences for semantic similarity
+   */
   app.post(
     '/feedback/compare',
     async (request: FastifyRequest, reply: FastifyReply) => {
@@ -249,37 +187,20 @@ export async function feedbackRoutes(app: FastifyInstance) {
 
       const { original, revised } = parsed.data;
 
-      try {
-        const similarity = await EmbedderPipeline.similarity(original, revised);
+      // Use service to compare sentences
+      const result = await rewriteService.compareSentences(original, revised);
 
-        let interpretation: string;
-        if (similarity > 0.9) {
-          interpretation = 'Your revision is very similar to the original.';
-        } else if (similarity > 0.7) {
-          interpretation =
-            'Your revision maintains the core meaning while making changes.';
-        } else if (similarity > 0.5) {
-          interpretation =
-            'Your revision significantly changes the sentence while keeping some meaning.';
-        } else {
-          interpretation =
-            'Your revision substantially changes the meaning of the original.';
-        }
-
+      if (result.success) {
         return {
           success: true,
-          data: {
-            similarity: Math.round(similarity * 100) / 100,
-            interpretation,
-            improvements: [],
-          },
+          data: result.data,
         };
-      } catch (error) {
+      } else {
         return reply.status(500).send({
           success: false,
           error: {
             code: 'PROCESSING_ERROR',
-            message: 'Failed to compare sentences',
+            message: result.error.message,
           },
         });
       }
@@ -293,13 +214,6 @@ export async function feedbackRoutes(app: FastifyInstance) {
   app.post(
     '/embedding/batch',
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const BatchEmbeddingSchema = z.object({
-        texts: z
-          .array(z.string().min(1).max(TOKEN_LIMITS.INPUT_MAX_CHARS))
-          .min(1)
-          .max(TOKEN_LIMITS.BATCH_MAX_SENTENCES),
-      });
-
       const parsed = BatchEmbeddingSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send({
@@ -313,24 +227,21 @@ export async function feedbackRoutes(app: FastifyInstance) {
 
       const { texts } = parsed.data;
 
-      try {
-        const embeddings = await EmbedderPipeline.embedBatch(texts);
+      // Use service to generate batch embeddings
+      const result = await rewriteService.generateBatchEmbeddings(texts);
 
+      if (result.success) {
         return {
           success: true,
-          data: {
-            embeddings,
-            count: embeddings.length,
-            dimensions: embeddings[0]?.length ?? 0,
-          },
+          data: result.data,
         };
-      } catch (error) {
-        logger.error('Batch embedding generation failed:', error);
+      } else {
+        logger.error('Batch embedding generation failed:', result.error);
         return reply.status(500).send({
           success: false,
           error: {
             code: 'PROCESSING_ERROR',
-            message: 'Failed to generate batch embeddings',
+            message: result.error.message,
           },
         });
       }
